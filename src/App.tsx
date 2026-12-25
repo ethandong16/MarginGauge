@@ -20,6 +20,11 @@ import {
   type TargetPriceInput,
 } from "./domain";
 import { SITE_METADATA } from "./content";
+import {
+  encodeOrderScenarioHash,
+  encodeTargetScenarioHash,
+  parseScenarioHash,
+} from "./scenario-link";
 import { OrderForm, TargetForm } from "./components/CalculatorForms";
 import { ContentSections } from "./components/ContentSections";
 import { ResultPanel } from "./components/ResultPanel";
@@ -744,21 +749,78 @@ function targetResultView(result: TargetPriceCalculation, input: CostTraceInput)
   };
 }
 
-function calculateInitialOrder(): ResultViewModel | null {
-  const { input, errors } = makeOrderInput(makeOrderDraft());
-  if (Object.keys(errors).length) return null;
-  const result = calculateOrder(input);
-  return result.ok ? orderResultView(result.value, input) : null;
+function calculateInitialOrder(draft: OrderDraft): { result: ResultViewModel | null; errors: ErrorMap } {
+  const { input, errors } = makeOrderInput(draft);
+  if (Object.keys(errors).length) return { result: null, errors };
+  const calculated = calculateOrder(input);
+  return calculated.ok
+    ? { result: orderResultView(calculated.value, input), errors: {} }
+    : { result: null, errors: mapDomainError(calculated.error) };
+}
+
+function calculateInitialTarget(draft: TargetDraft): { result: ResultViewModel | null; errors: ErrorMap } {
+  const { input, errors } = makeTargetInput(draft);
+  if (Object.keys(errors).length) return { result: null, errors };
+  const calculated = calculateTargetPrice(input);
+  return calculated.ok
+    ? { result: targetResultView(calculated.value, input), errors: {} }
+    : { result: null, errors: mapDomainError(calculated.error) };
+}
+
+interface InitialAppState {
+  mode: CalculatorMode;
+  orderDraft: OrderDraft;
+  targetDraft: TargetDraft;
+  orderResult: ResultViewModel | null;
+  targetResult: ResultViewModel | null;
+  orderErrors: ErrorMap;
+  targetErrors: ErrorMap;
+}
+
+function makeInitialAppState(): InitialAppState {
+  const defaultOrder = makeOrderDraft();
+  const defaultTarget = makeTargetDraft();
+  const hash = typeof window !== "undefined" ? window.location.hash : "";
+  const parsed = parseScenarioHash(hash, makeOrderDraft, makeTargetDraft);
+
+  if (parsed?.mode === "target" && parsed.targetDraft) {
+    const initialTarget = calculateInitialTarget(parsed.targetDraft);
+    const initialOrder = calculateInitialOrder(defaultOrder);
+    return {
+      mode: "target",
+      orderDraft: defaultOrder,
+      targetDraft: parsed.targetDraft,
+      orderResult: initialOrder.result,
+      targetResult: initialTarget.result,
+      orderErrors: {},
+      targetErrors: initialTarget.errors,
+    };
+  }
+
+  const activeOrder = parsed?.orderDraft
+    ? { ...parsed.orderDraft, salesTax: parsed.orderDraft.salesTax || "0.00" }
+    : defaultOrder;
+  const initialOrder = calculateInitialOrder(activeOrder);
+  return {
+    mode: "order",
+    orderDraft: activeOrder,
+    targetDraft: defaultTarget,
+    orderResult: initialOrder.result,
+    targetResult: null,
+    orderErrors: parsed ? initialOrder.errors : {},
+    targetErrors: {},
+  };
 }
 
 export default function App() {
-  const [mode, setMode] = useState<CalculatorMode>("order");
-  const [orderDraft, setOrderDraft] = useState<OrderDraft>(makeOrderDraft);
-  const [targetDraft, setTargetDraft] = useState<TargetDraft>(makeTargetDraft);
-  const [orderResult, setOrderResult] = useState<ResultViewModel | null>(calculateInitialOrder);
-  const [targetResult, setTargetResult] = useState<ResultViewModel | null>(null);
-  const [orderErrors, setOrderErrors] = useState<ErrorMap>({});
-  const [targetErrors, setTargetErrors] = useState<ErrorMap>({});
+  const [initialState] = useState<InitialAppState>(makeInitialAppState);
+  const [mode, setMode] = useState<CalculatorMode>(initialState.mode);
+  const [orderDraft, setOrderDraft] = useState<OrderDraft>(initialState.orderDraft);
+  const [targetDraft, setTargetDraft] = useState<TargetDraft>(initialState.targetDraft);
+  const [orderResult, setOrderResult] = useState<ResultViewModel | null>(initialState.orderResult);
+  const [targetResult, setTargetResult] = useState<ResultViewModel | null>(initialState.targetResult);
+  const [orderErrors, setOrderErrors] = useState<ErrorMap>(initialState.orderErrors);
+  const [targetErrors, setTargetErrors] = useState<ErrorMap>(initialState.targetErrors);
   const [orderDirty, setOrderDirty] = useState(false);
   const [targetDirty, setTargetDirty] = useState(false);
   const [calculating, setCalculating] = useState(false);
@@ -768,6 +830,17 @@ export default function App() {
   const activeResult = mode === "order" ? orderResult : targetResult;
   const activeDirty = mode === "order" ? orderDirty : targetDirty;
   const catalogRuleCount = useMemo(() => CURRENT_RATE_CATALOG.ruleRevisionIds.length, []);
+  const shareUrl = useMemo(() => {
+    const hash =
+      mode === "order" ? encodeOrderScenarioHash(orderDraft) : encodeTargetScenarioHash(targetDraft);
+    return `${SITE_METADATA.canonicalUrl}${hash}`;
+  }, [mode, orderDraft, targetDraft]);
+
+  useEffect(() => {
+    if (typeof window !== "undefined" && window.location.hash.startsWith("#s=")) {
+      window.history.replaceState(null, "", window.location.pathname + window.location.search);
+    }
+  }, []);
 
   useEffect(() => {
     if (!pendingFocusId) return;
@@ -963,7 +1036,7 @@ export default function App() {
                     const draft = makeOrderDraft();
                     setOrderDraft(draft);
                     setOrderErrors({});
-                    setOrderResult(calculateInitialOrder());
+                    setOrderResult(calculateInitialOrder(draft).result);
                     setOrderDirty(false);
                   }}
                 />
@@ -987,7 +1060,13 @@ export default function App() {
                 />
               )}
             </div>
-            <ResultPanel mode={mode} result={activeResult} dirty={activeDirty} calculating={calculating} />
+            <ResultPanel
+              mode={mode}
+              result={activeResult}
+              dirty={activeDirty}
+              calculating={calculating}
+              shareUrl={shareUrl}
+            />
           </div>
           <p className="tool-disclaimer">
             {SITE_METADATA.disclaimer} Etsy does not publish every intermediate rounding step, so statements may differ by $0.01 or more.

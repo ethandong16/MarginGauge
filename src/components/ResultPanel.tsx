@@ -1,13 +1,18 @@
+import { useEffect, useState } from "react";
 import {
   AlertTriangle,
   ArrowDownRight,
   ArrowRight,
   ArrowUpRight,
+  Check,
   CheckCircle2,
+  Copy,
   ExternalLink,
   FileCheck2,
+  Link2,
   RefreshCw,
 } from "lucide-react";
+import { formatResultSummaryText } from "../scenario-link";
 import type { CalculatorMode, ResultViewModel } from "./calculator-types";
 
 interface ResultPanelProps {
@@ -15,9 +20,28 @@ interface ResultPanelProps {
   result: ResultViewModel | null;
   dirty: boolean;
   calculating: boolean;
+  shareUrl: string;
 }
 
-export function ResultPanel({ mode, result, dirty, calculating }: ResultPanelProps) {
+export function ResultPanel({ mode, result, dirty, calculating, shareUrl }: ResultPanelProps) {
+  const [copiedKind, setCopiedKind] = useState<"link" | "summary" | null>(null);
+
+  useEffect(() => {
+    if (!copiedKind) return;
+    const timer = window.setTimeout(() => setCopiedKind(null), 2000);
+    return () => window.clearTimeout(timer);
+  }, [copiedKind]);
+
+  const handleCopy = async (kind: "link" | "summary") => {
+    if (!result || !navigator.clipboard?.writeText) return;
+    const payload = kind === "link" ? shareUrl : formatResultSummaryText(mode, result, shareUrl);
+    try {
+      await navigator.clipboard.writeText(payload);
+      setCopiedKind(kind);
+    } catch {
+      setCopiedKind(null);
+    }
+  };
   if (!result) {
     return (
       <aside className="result-panel is-empty" aria-live="polite" aria-busy={calculating}>
@@ -110,12 +134,30 @@ export function ResultPanel({ mode, result, dirty, calculating }: ResultPanelPro
       <div className="result-provenance">
         <FileCheck2 size={17} aria-hidden="true" />
         <div>
-          <strong>Rates verified Sep 3, 2026</strong>
+          <strong>Rates verified Dec 25, 2026</strong>
           <span>
             Catalog {result.catalogId} · Contract {result.contractVersion}
           </span>
         </div>
       </div>
+
+      {!dirty && (
+        <div className="result-share-box">
+          <div className="result-share-actions">
+            <button type="button" className="share-button" onClick={() => void handleCopy("link")}>
+              {copiedKind === "link" ? <Check size={14} aria-hidden="true" /> : <Link2 size={14} aria-hidden="true" />}
+              {copiedKind === "link" ? "Scenario link copied" : "Copy scenario link"}
+            </button>
+            <button type="button" className="share-button" onClick={() => void handleCopy("summary")}>
+              {copiedKind === "summary" ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
+              {copiedKind === "summary" ? "Breakdown copied" : "Copy breakdown"}
+            </button>
+          </div>
+          <p className="result-share-note">
+            Scenario links keep inputs in the URL <code>#</code> fragment so numbers stay in your browser.
+          </p>
+        </div>
+      )}
 
       <a className="result-method-link" href="#methodology">
         Review methods and assumptions

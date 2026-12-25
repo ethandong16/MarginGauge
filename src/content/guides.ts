@@ -2,7 +2,7 @@ export const PUBLISHED_GUIDES = [
   {
     id: "etsy-fees-for-us-sellers",
     eyebrow: "Fee fundamentals",
-    title: "Etsy Fees for US Sellers: 2026 Rates and Examples",
+    title: "Etsy Fees for US Sellers: 2027 Rates and Examples",
     summary: "See which Etsy charges apply to a supported US order, what each fee uses as its base, and how the lines affect contribution profit.",
     url: "/guides/etsy-fees-for-us-sellers/",
   },
